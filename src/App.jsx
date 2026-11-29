@@ -8,7 +8,7 @@ export default function App() {
   return (
     <WSProvider>
       <div className="min-h-screen bg-gray-50">
-        <div className="max-w-[1400px] mx-auto px-5 py-5 flex flex-col" style={{ height: '100vh' }}>
+        <div className="max-w-[1400px] mx-auto px-5 py-5 flex flex-col min-h-screen lg:h-screen">
           <Header />
           <main className="flex-1 min-h-0">
             <Routes>

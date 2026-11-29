@@ -1,66 +1,71 @@
-const WS_URL = import.meta.env.VITE_WS_URL || `ws://${window.location.host}/ws`;
+function resolveWsUrl() {
+  const configured = import.meta.env.VITE_WS_URL;
+  if (configured) return configured;
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/ws`;
+}
 
-/**
- * Manages a single WebSocket connection with reconnect logic,
- * subscription management, and event callbacks.
- */
 class SportzWebSocket {
   constructor() {
     this.ws = null;
     this.subscriptions = new Set();
-    this.listeners = new Map(); // type -> Set<handler>
+    this.listeners = new Map();
     this.reconnectTimer = null;
     this.reconnectDelay = 2000;
     this.maxReconnectDelay = 30000;
     this.shouldReconnect = false;
-    this.connectionState = 'disconnected'; // 'connecting' | 'connected' | 'disconnected'
-    this.onStateChange = null; // callback(state)
+    this.connectionState = 'disconnected';
+    this.onStateChange = null;
   }
 
   connect() {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) return;
-    if (this.ws && this.ws.readyState === WebSocket.CONNECTING) return;
+    if (this.ws && [WebSocket.OPEN, WebSocket.CONNECTING].includes(this.ws.readyState)) return;
+
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
 
     this.shouldReconnect = true;
     this._setState('connecting');
 
     try {
-      this.ws = new WebSocket(WS_URL);
+      this.ws = new WebSocket(resolveWsUrl());
+    } catch (error) {
+      console.error('[WS] Connection failed:', error);
+      this._setState('disconnected');
+      this._scheduleReconnect();
+      return;
+    }
 
-      this.ws.onopen = () => {
-        this._setState('connected');
-        this.reconnectDelay = 2000; // reset backoff
+    const socket = this.ws;
 
-        // Re-subscribe to all tracked matches after reconnect
-        for (const matchId of this.subscriptions) {
-          this._send({ type: 'subscribe', matchId });
-        }
-      };
+    socket.onopen = () => {
+      this.reconnectDelay = 2000;
+      this._setState('connected');
+      for (const matchId of this.subscriptions) {
+        this._send({ type: 'subscribe', matchId });
+      }
+    };
 
-      this.ws.onmessage = (event) => {
-        try {
-          const message = JSON.parse(event.data);
-          this._dispatch(message.type, message);
-        } catch (e) {
-          console.error('[WS] Failed to parse message:', e);
-        }
-      };
+    socket.onmessage = (event) => {
+      try {
+        const message = JSON.parse(event.data);
+        this._dispatch(message?.type, message);
+      } catch (error) {
+        console.error('[WS] Failed to parse message:', error);
+      }
+    };
 
-      this.ws.onerror = (error) => {
-        console.error('[WS] Error:', error);
-      };
+    socket.onerror = (error) => {
+      console.error('[WS] Error:', error);
+    };
 
-      this.ws.onclose = () => {
-        this._setState('disconnected');
-        if (this.shouldReconnect) {
-          this._scheduleReconnect();
-        }
-      };
-    } catch (err) {
-      console.error('[WS] Connection failed:', err);
+    socket.onclose = () => {
+      if (this.ws === socket) this.ws = null;
       this._setState('disconnected');
       if (this.shouldReconnect) this._scheduleReconnect();
-    }
+    };
   }
 
   disconnect() {
@@ -70,65 +75,75 @@ class SportzWebSocket {
       this.reconnectTimer = null;
     }
     if (this.ws) {
-      this.ws.close();
+      const socket = this.ws;
       this.ws = null;
+      socket.onclose = null;
+      socket.close();
     }
     this._setState('disconnected');
   }
 
   subscribe(matchId) {
-    this.subscriptions.add(matchId);
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this._send({ type: 'subscribe', matchId });
-    }
+    const id = Number(matchId);
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    this.subscriptions.add(id);
+    this._send({ type: 'subscribe', matchId: id });
   }
 
   unsubscribe(matchId) {
-    this.subscriptions.delete(matchId);
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this._send({ type: 'unsubscribe', matchId });
-    }
+    const id = Number(matchId);
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    this.subscriptions.delete(id);
+    this._send({ type: 'unsubscribe', matchId: id });
   }
 
-  /**
-   * Register a listener for a WebSocket message type.
-   * Returns an unsubscribe function.
-   */
   on(type, handler) {
-    if (!this.listeners.has(type)) {
-      this.listeners.set(type, new Set());
-    }
+    if (!type || typeof handler !== 'function') return () => {};
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
     this.listeners.get(type).add(handler);
-    return () => this.listeners.get(type)?.delete(handler);
+    return () => {
+      const handlers = this.listeners.get(type);
+      handlers?.delete(handler);
+      if (handlers?.size === 0) this.listeners.delete(type);
+    };
   }
 
   _send(payload) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    try {
       this.ws.send(JSON.stringify(payload));
+    } catch (error) {
+      console.error('[WS] Failed to send message:', error);
     }
   }
 
   _dispatch(type, message) {
     const handlers = this.listeners.get(type);
-    if (handlers) {
-      for (const handler of handlers) {
+    if (!handlers) return;
+    for (const handler of handlers) {
+      try {
         handler(message);
+      } catch (error) {
+        console.error('[WS] Listener failed:', error);
       }
     }
   }
 
   _setState(state) {
     this.connectionState = state;
-    if (this.onStateChange) this.onStateChange(state);
+    if (typeof this.onStateChange === 'function') this.onStateChange(state);
   }
 
   _scheduleReconnect() {
+    if (this.reconnectTimer || !this.shouldReconnect) return;
+    const jitter = 0.8 + Math.random() * 0.4;
+    const delay = Math.min(this.reconnectDelay * jitter, this.maxReconnectDelay);
+    this.reconnectDelay = Math.min(this.reconnectDelay * 1.5, this.maxReconnectDelay);
     this.reconnectTimer = setTimeout(() => {
-      this.reconnectDelay = Math.min(this.reconnectDelay * 1.5, this.maxReconnectDelay);
+      this.reconnectTimer = null;
       this.connect();
-    }, this.reconnectDelay);
+    }, delay);
   }
 }
 
-// Singleton instance shared across the app
 export const sportzWS = new SportzWebSocket();

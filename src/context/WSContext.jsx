@@ -1,30 +1,22 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { sportzWS } from '../services/websocket.js';
-
-const WSContext = createContext(null);
+import { WSContext } from './ws-context.js';
 
 export function WSProvider({ children }) {
-  const [connectionState, setConnectionState] = useState('disconnected');
+  const [connectionState, setConnectionState] = useState(sportzWS.connectionState);
 
   useEffect(() => {
-    sportzWS.onStateChange = (state) => setConnectionState(state);
+    const handleStateChange = (state) => setConnectionState(state);
+    sportzWS.onStateChange = handleStateChange;
     sportzWS.connect();
 
     return () => {
-      sportzWS.onStateChange = null;
+      if (sportzWS.onStateChange === handleStateChange) sportzWS.onStateChange = null;
       sportzWS.disconnect();
     };
   }, []);
 
-  return (
-    <WSContext.Provider value={{ connectionState, ws: sportzWS }}>
-      {children}
-    </WSContext.Provider>
-  );
-}
+  const value = useMemo(() => ({ connectionState, ws: sportzWS }), [connectionState]);
 
-export function useWS() {
-  const ctx = useContext(WSContext);
-  if (!ctx) throw new Error('useWS must be used within WSProvider');
-  return ctx;
+  return <WSContext.Provider value={value}>{children}</WSContext.Provider>;
 }

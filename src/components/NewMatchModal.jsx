@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Plus, Loader2 } from 'lucide-react';
-import { createMatch } from '../services/api.js';
-import { fromDatetimeLocal } from '../utils/format.js';
+import { createMatch, getApiErrorMessage } from '../services/api.js';
+import { fromDatetimeLocal, toDatetimeLocal } from '../utils/format.js';
 
 const SPORTS = ['Cricket', 'Football', 'Basketball', 'Tennis', 'Baseball', 'Hockey'];
 
@@ -12,8 +12,8 @@ const defaultForm = () => {
     sport: 'Cricket',
     homeTeam: '',
     awayTeam: '',
-    startTime: now.toISOString().slice(0, 16),
-    endTime: later.toISOString().slice(0, 16),
+    startTime: toDatetimeLocal(now.toISOString()),
+    endTime: toDatetimeLocal(later.toISOString()),
     homeScore: '',
     awayScore: '',
   };
@@ -24,11 +24,12 @@ export default function NewMatchModal({ onClose, onCreated }) {
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [apiError, setApiError] = useState('');
+  const firstFieldRef = useRef(null);
 
-  // Close on Escape
   useEffect(() => {
     const handler = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', handler);
+    firstFieldRef.current?.focus();
     return () => window.removeEventListener('keydown', handler);
   }, [onClose]);
 
@@ -41,16 +42,16 @@ export default function NewMatchModal({ onClose, onCreated }) {
     const errs = {};
     if (!form.homeTeam.trim()) errs.homeTeam = 'Required';
     if (!form.awayTeam.trim()) errs.awayTeam = 'Required';
-    if (!form.startTime) errs.startTime = 'Required';
-    if (!form.endTime) errs.endTime = 'Required';
+    if (!form.startTime || !fromDatetimeLocal(form.startTime)) errs.startTime = 'Required';
+    if (!form.endTime || !fromDatetimeLocal(form.endTime)) errs.endTime = 'Required';
     if (form.startTime && form.endTime && form.endTime <= form.startTime) {
       errs.endTime = 'End time must be after start time';
     }
-    if (form.homeScore !== '' && (isNaN(Number(form.homeScore)) || Number(form.homeScore) < 0)) {
-      errs.homeScore = 'Must be a non-negative number';
+    if (form.homeScore !== '' && (!Number.isInteger(Number(form.homeScore)) || Number(form.homeScore) < 0)) {
+      errs.homeScore = 'Must be a non-negative whole number';
     }
-    if (form.awayScore !== '' && (isNaN(Number(form.awayScore)) || Number(form.awayScore) < 0)) {
-      errs.awayScore = 'Must be a non-negative number';
+    if (form.awayScore !== '' && (!Number.isInteger(Number(form.awayScore)) || Number(form.awayScore) < 0)) {
+      errs.awayScore = 'Must be a non-negative whole number';
     }
     return errs;
   }
@@ -81,8 +82,7 @@ export default function NewMatchModal({ onClose, onCreated }) {
       onCreated(newMatch);
       onClose();
     } catch (err) {
-      const detail = err.response?.data?.details?.[0]?.message;
-      setApiError(detail || err.response?.data?.error || err.message || 'Failed to create match');
+      setApiError(getApiErrorMessage(err, 'Failed to create match'));
     } finally {
       setLoading(false);
     }
@@ -97,10 +97,15 @@ export default function NewMatchModal({ onClose, onCreated }) {
       />
 
       {/* Modal */}
-      <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-md animate-bounce-in">
+      <div
+        className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-md animate-bounce-in max-h-[90vh] overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-match-title"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="font-bold text-gray-900 text-base">Create New Match</h2>
+          <h2 id="new-match-title" className="font-bold text-gray-900 text-base">Create New Match</h2>
           <button
             onClick={onClose}
             className="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500 transition-colors"
@@ -141,7 +146,9 @@ export default function NewMatchModal({ onClose, onCreated }) {
                 Home Team
               </label>
               <input
+                ref={firstFieldRef}
                 type="text"
+                aria-label="Home team"
                 value={form.homeTeam}
                 onChange={(e) => set('homeTeam', e.target.value)}
                 placeholder="e.g. Arsenal"
@@ -159,6 +166,7 @@ export default function NewMatchModal({ onClose, onCreated }) {
               </label>
               <input
                 type="text"
+                aria-label="Away team"
                 value={form.awayTeam}
                 onChange={(e) => set('awayTeam', e.target.value)}
                 placeholder="e.g. Liverpool"
@@ -181,6 +189,7 @@ export default function NewMatchModal({ onClose, onCreated }) {
               <input
                 type="number"
                 min="0"
+                aria-label="Home score"
                 value={form.homeScore}
                 onChange={(e) => set('homeScore', e.target.value)}
                 placeholder="0"
@@ -188,6 +197,7 @@ export default function NewMatchModal({ onClose, onCreated }) {
                   errors.homeScore ? 'border-red-400 bg-red-50' : 'border-gray-200 focus:border-gray-900'
                 }`}
               />
+              {errors.homeScore && <p className="text-xs text-red-500 mt-1">{errors.homeScore}</p>}
             </div>
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1.5 uppercase tracking-wide">
@@ -196,6 +206,7 @@ export default function NewMatchModal({ onClose, onCreated }) {
               <input
                 type="number"
                 min="0"
+                aria-label="Away score"
                 value={form.awayScore}
                 onChange={(e) => set('awayScore', e.target.value)}
                 placeholder="0"
@@ -203,6 +214,7 @@ export default function NewMatchModal({ onClose, onCreated }) {
                   errors.awayScore ? 'border-red-400 bg-red-50' : 'border-gray-200 focus:border-gray-900'
                 }`}
               />
+              {errors.awayScore && <p className="text-xs text-red-500 mt-1">{errors.awayScore}</p>}
             </div>
           </div>
 
@@ -214,6 +226,7 @@ export default function NewMatchModal({ onClose, onCreated }) {
               </label>
               <input
                 type="datetime-local"
+                aria-label="Start time"
                 value={form.startTime}
                 onChange={(e) => set('startTime', e.target.value)}
                 className={`w-full px-3 py-2 rounded-lg border text-sm outline-none transition-colors ${
@@ -230,6 +243,7 @@ export default function NewMatchModal({ onClose, onCreated }) {
               </label>
               <input
                 type="datetime-local"
+                aria-label="End time"
                 value={form.endTime}
                 onChange={(e) => set('endTime', e.target.value)}
                 className={`w-full px-3 py-2 rounded-lg border text-sm outline-none transition-colors ${

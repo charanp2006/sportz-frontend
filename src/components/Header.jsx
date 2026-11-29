@@ -1,5 +1,5 @@
 import React from 'react';
-import { useWS } from '../context/WSContext.jsx';
+import { useWS } from '../hooks/useWS.js';
 
 function ConnectionBadge({ state }) {
   const configs = {
@@ -26,7 +26,11 @@ function ConnectionBadge({ state }) {
   const cfg = configs[state] || configs.disconnected;
 
   return (
-    <div className={`flex items-center gap-2 px-4 py-2 rounded-full border ${cfg.ring} bg-white shadow-sm`}>
+    <div
+      className={`flex items-center gap-2 px-4 py-2 rounded-full border ${cfg.ring} bg-white shadow-sm`}
+      role="status"
+      aria-label={`WebSocket connection ${cfg.text}`}
+    >
       <span className={`w-2.5 h-2.5 rounded-full ${cfg.dot} live-dot`} />
       <span className={`text-xs font-bold tracking-wider ${cfg.textColor}`}>
         {cfg.text}
@@ -46,7 +50,7 @@ export default function Header() {
       >
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900">
-            Spotrz
+            Sportz
           </h1>
           <p className="text-sm text-gray-700 font-medium mt-0.5">
             Real-time match data demo

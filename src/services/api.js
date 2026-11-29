@@ -1,13 +1,24 @@
 import axios from 'axios';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+const API_KEY = import.meta.env.VITE_API_KEY || '';
+
+export function getApiErrorMessage(error, fallback = 'Request failed') {
+  const data = error?.response?.data;
+  const detail = data?.details?.find?.((issue) => issue?.message)?.message;
+  if (detail) return detail;
+  if (data?.error) return data.error;
+  if (error?.code === 'ECONNABORTED') return 'The server took too long to respond';
+  if (!error?.response) return 'Unable to reach the server';
+  return error.message || fallback;
+}
 
 const api = axios.create({
   baseURL: BASE_URL,
   headers: {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
-    'User-Agent': 'Sportz-Frontend/1.0',
+    ...(API_KEY ? { 'X-Api-Key': API_KEY } : {}),
   },
   timeout: 10000,
 });

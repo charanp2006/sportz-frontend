@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Send, ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
-import { createCommentary } from '../services/api.js';
+import { createCommentary, getApiErrorMessage } from '../services/api.js';
 
 const COMMON_EVENTS = [
   'run', 'four', 'six', 'wicket', 'over_end',
@@ -24,6 +24,9 @@ export default function AddCommentaryPanel({ match, onAdded }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
+  const successTimer = useRef(null);
+
+  useEffect(() => () => clearTimeout(successTimer.current), []);
 
   if (!match || match.status === 'finished') return null;
 
@@ -55,10 +58,10 @@ export default function AddCommentaryPanel({ match, onAdded }) {
 
       setForm(defaultForm);
       setSuccess(true);
-      setTimeout(() => setSuccess(false), 2000);
+      clearTimeout(successTimer.current);
+      successTimer.current = setTimeout(() => setSuccess(false), 2000);
     } catch (err) {
-      const detail = err.response?.data?.details?.[0]?.message;
-      setError(detail || err.response?.data?.error || err.message || 'Failed to post');
+      setError(getApiErrorMessage(err, 'Failed to post commentary'));
     } finally {
       setLoading(false);
     }
@@ -116,6 +119,7 @@ export default function AddCommentaryPanel({ match, onAdded }) {
               Message *
             </label>
             <textarea
+              aria-label="Commentary message"
               value={form.message}
               onChange={(e) => set('message', e.target.value)}
               placeholder="Describe the event…"
@@ -128,6 +132,7 @@ export default function AddCommentaryPanel({ match, onAdded }) {
           <div className="grid grid-cols-2 gap-2">
             <input
               type="text"
+              aria-label="Actor"
               value={form.actor}
               onChange={(e) => set('actor', e.target.value)}
               placeholder="Actor (player name)"
@@ -135,6 +140,7 @@ export default function AddCommentaryPanel({ match, onAdded }) {
             />
             <input
               type="text"
+              aria-label="Team"
               value={form.team}
               onChange={(e) => set('team', e.target.value)}
               placeholder="Team name"
@@ -143,13 +149,24 @@ export default function AddCommentaryPanel({ match, onAdded }) {
             <input
               type="number"
               min="0"
+              aria-label="Minute"
               value={form.minute}
               onChange={(e) => set('minute', e.target.value)}
               placeholder="Minute"
               className="px-3 py-1.5 rounded-lg border border-gray-200 focus:border-gray-900 text-xs outline-none"
             />
             <input
+              type="number"
+              min="0"
+              aria-label="Sequence"
+              value={form.sequence}
+              onChange={(e) => set('sequence', e.target.value)}
+              placeholder="Sequence"
+              className="px-3 py-1.5 rounded-lg border border-gray-200 focus:border-gray-900 text-xs outline-none"
+            />
+            <input
               type="text"
+              aria-label="Period"
               value={form.period}
               onChange={(e) => set('period', e.target.value)}
               placeholder="Period (e.g. 1st half)"

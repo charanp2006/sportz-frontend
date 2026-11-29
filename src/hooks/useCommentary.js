@@ -1,65 +1,68 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { fetchCommentary } from '../services/api.js';
-import { useWS } from '../context/WSContext.jsx';
+import { fetchCommentary, getApiErrorMessage } from '../services/api.js';
+import { useWS } from './useWS.js';
 
-/**
- * Manages commentary for a given matchId with real-time WS subscription.
- */
 export function useCommentary(matchId) {
-  const [commentary, setCommentary] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [feed, setFeed] = useState({ matchId: null, items: [], loading: false, error: null });
   const { ws } = useWS();
-  const prevMatchId = useRef(null);
+  const activeRequest = useRef(0);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const load = useCallback(async (id) => {
     if (!id) return;
-    setLoading(true);
-    setError(null);
+    const requestId = ++activeRequest.current;
+    setFeed((prev) => ({
+      ...prev,
+      matchId: id,
+      items: prev.matchId === id ? prev.items : [],
+      loading: true,
+      error: null,
+    }));
     try {
       const data = await fetchCommentary(id, 100);
-      setCommentary(data);
+      if (requestId !== activeRequest.current || !mounted.current) return;
+      setFeed({ matchId: id, items: Array.isArray(data) ? data : [], loading: false, error: null });
     } catch (err) {
-      setError(err.message || 'Failed to fetch commentary');
-    } finally {
-      setLoading(false);
+      if (requestId !== activeRequest.current || !mounted.current) return;
+      setFeed((prev) => ({
+        ...prev,
+        loading: false,
+        error: getApiErrorMessage(err, 'Failed to fetch commentary'),
+      }));
     }
   }, []);
 
-  // Load and subscribe when matchId changes
   useEffect(() => {
-    if (!matchId) {
-      setCommentary([]);
-      return;
-    }
-
-    // Unsubscribe from old match
-    if (prevMatchId.current && prevMatchId.current !== matchId) {
-      ws.unsubscribe(prevMatchId.current);
-    }
-
-    prevMatchId.current = matchId;
-    load(matchId);
+    activeRequest.current += 1;
+    if (!matchId) return undefined;
     ws.subscribe(matchId);
-
-    return () => {
-      ws.unsubscribe(matchId);
-    };
+    load(matchId);
+    return () => ws.unsubscribe(matchId);
   }, [matchId, load, ws]);
 
-  // Handle incoming real-time commentary
   useEffect(() => {
-    const unsub = ws.on('commentary', (message) => {
-      const entry = message.data;
-      // Only add if it belongs to the currently selected match
-      if (entry.matchId !== matchId) return;
-      setCommentary((prev) => {
-        if (prev.some((c) => c.id === entry.id)) return prev;
-        return [entry, ...prev];
+    const removeListener = ws.on('commentary', (message) => {
+      const entry = message?.data;
+      if (!entry?.id || entry.matchId !== matchId) return;
+      setFeed((prev) => {
+        const items = prev.matchId === matchId ? prev.items : [];
+        if (items.some((item) => item.id === entry.id)) return prev;
+        return { matchId, items: [entry, ...items], loading: false, error: null };
       });
     });
-    return unsub;
+    return removeListener;
   }, [ws, matchId]);
 
-  return { commentary, loading, error };
+  const isCurrent = feed.matchId === matchId;
+  return {
+    commentary: isCurrent ? feed.items : [],
+    loading: isCurrent ? feed.loading : Boolean(matchId),
+    error: isCurrent ? feed.error : null,
+    refresh: () => load(matchId),
+  };
 }

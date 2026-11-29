@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import { Plus, RefreshCw, X, Loader2, AlertCircle } from 'lucide-react';
 import { useMatches } from '../hooks/useMatches.js';
 import MatchCard from '../components/MatchCard.jsx';
@@ -60,16 +60,19 @@ export default function Home() {
   const [sportFilter, setSportFilter] = useState('All');
 
   // Derive unique sports from loaded matches
-  const sports = [...new Set(matches.map((m) => m.sport))]
-    .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
-    .sort();
+  const sports = useMemo(
+    () => [...new Set(matches.map((m) => m.sport).filter(Boolean))]
+      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+      .sort(),
+    [matches],
+  );
 
-  // Filter matches by selected sport
-  const filteredMatches = sportFilter === 'All'
-    ? matches
-    : matches.filter(
-        (m) => m.sport.toLowerCase() === sportFilter.toLowerCase()
-      );
+  const filteredMatches = useMemo(
+    () => (sportFilter === 'All'
+      ? matches
+      : matches.filter((m) => m.sport?.toLowerCase() === sportFilter.toLowerCase())),
+    [matches, sportFilter],
+  );
 
   // Also keep selected match details in sync
   const syncedSelectedMatch = selectedMatch
@@ -80,15 +83,15 @@ export default function Home() {
     setSelectedMatch(match);
   }, []);
 
-  const handleMatchCreated = useCallback(() => {
-    // WS will broadcast match_created and useMatches hook will update automatically
+  const handleMatchCreated = useCallback((match) => {
+    if (match?.id) setSelectedMatch(match);
   }, []);
 
   // API call count badge (total matches loaded)
   const apiCount = matches.length;
 
   return (
-    <div className="flex gap-5 h-full min-h-0">
+    <div className="flex flex-col lg:flex-row gap-5 h-full min-h-0">
       {/* ── Left: Matches grid ─────────────────────────────────────────────── */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Section header */}
@@ -176,7 +179,7 @@ export default function Home() {
 
           {/* Grid */}
           {filteredMatches.length > 0 && (
-            <div className="grid grid-cols-2 gap-3 pb-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-4">
               {filteredMatches.map((match) => (
                 <MatchCard
                   key={match.id}
@@ -191,17 +194,14 @@ export default function Home() {
       </div>
 
       {/* ── Right: Commentary panel ────────────────────────────────────────── */}
-      <div
-        className="flex flex-col"
-        style={{ width: '360px', minWidth: '300px', flexShrink: 0 }}
-      >
+      <div className="flex flex-col w-full lg:w-[360px] lg:min-w-[300px] shrink-0 min-h-0">
         <div className="flex-1 flex flex-col min-h-0">
           <CommentaryPanel selectedMatch={syncedSelectedMatch} />
         </div>
 
         {/* Add commentary form (only for live matches) */}
         {syncedSelectedMatch && syncedSelectedMatch.status === 'live' && (
-          <AddCommentaryPanel match={syncedSelectedMatch} />
+          <AddCommentaryPanel key={syncedSelectedMatch.id} match={syncedSelectedMatch} />
         )}
       </div>
 

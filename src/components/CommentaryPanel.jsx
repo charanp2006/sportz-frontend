@@ -26,20 +26,24 @@ function LoadingState() {
   );
 }
 
-function ErrorState({ error }) {
+function ErrorState({ error, onRetry }) {
   return (
     <div className="flex flex-col items-center justify-center h-full gap-2 px-6 text-center">
       <p className="text-sm font-semibold text-red-500">Failed to load commentary</p>
       <p className="text-xs text-gray-400">{error}</p>
+      <button onClick={onRetry} className="text-xs font-semibold text-red-600 underline">Retry</button>
     </div>
   );
 }
 
 export default function CommentaryPanel({ selectedMatch }) {
-  const { commentary, loading, error } = useCommentary(selectedMatch?.id ?? null);
+  const { commentary, loading, error, refresh } = useCommentary(selectedMatch?.id ?? null);
   const [newIds, setNewIds] = useState(new Set());
   const prevLength = useRef(0);
   const listRef = useRef(null);
+  const animationTimer = useRef(null);
+
+  useEffect(() => () => clearTimeout(animationTimer.current), []);
 
   // Track newly arrived entries for animation
   useEffect(() => {
@@ -51,7 +55,8 @@ export default function CommentaryPanel({ selectedMatch }) {
       const incoming = commentary.slice(0, commentary.length - prevLength.current);
       const ids = new Set(incoming.map((e) => e.id));
       setNewIds(ids);
-      setTimeout(() => setNewIds(new Set()), 2000);
+      clearTimeout(animationTimer.current);
+      animationTimer.current = setTimeout(() => setNewIds(new Set()), 2000);
     }
     prevLength.current = commentary.length;
   }, [commentary]);
@@ -63,7 +68,6 @@ export default function CommentaryPanel({ selectedMatch }) {
     }
   }, [commentary.length]);
 
-  const isEmpty = !selectedMatch;
   const isLive = selectedMatch?.status === 'live';
 
   return (
@@ -96,9 +100,10 @@ export default function CommentaryPanel({ selectedMatch }) {
           ref={listRef}
           className="flex-1 overflow-y-auto border border-gray-200 rounded-xl bg-white px-4"
           style={{ minHeight: 0 }}
+          aria-live="polite"
         >
           {loading && <LoadingState />}
-          {!loading && error && <ErrorState error={error} />}
+          {!loading && error && <ErrorState error={error} onRetry={refresh} />}
           {!loading && !error && commentary.length === 0 && (
             <div className="flex items-center justify-center h-full text-gray-400 text-sm py-12">
               No commentary yet.

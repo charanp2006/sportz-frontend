@@ -1,53 +1,67 @@
-import { useState, useEffect, useCallback } from 'react';
-import { fetchMatches } from '../services/api.js';
-import { useWS } from '../context/WSContext.jsx';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { fetchMatches, getApiErrorMessage } from '../services/api.js';
+import { useWS } from './useWS.js';
 
-/**
- * Manages matches list with polling + WebSocket real-time additions.
- */
+const MAX_MATCHES = 100;
+
 export function useMatches() {
   const [matches, setMatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [newMatchCount, setNewMatchCount] = useState(0);
   const { ws } = useWS();
+  const matchesRef = useRef([]);
+  const mounted = useRef(true);
 
-  const load = useCallback(async (showLoading = true) => {
-    if (showLoading) setLoading(true);
-    setError(null);
-    try {
-      const data = await fetchMatches(50);
-      setMatches(data);
-    } catch (err) {
-      setError(err.message || 'Failed to fetch matches');
-    } finally {
-      setLoading(false);
-    }
+  const commit = useCallback((next) => {
+    const capped = next.slice(0, MAX_MATCHES);
+    matchesRef.current = capped;
+    if (mounted.current) setMatches(capped);
   }, []);
 
-  // Initial fetch
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const load = useCallback(async (showLoading = true) => {
+    if (showLoading && mounted.current) setLoading(true);
+    if (mounted.current) setError(null);
+    try {
+      const data = await fetchMatches(50);
+      commit(Array.isArray(data) ? data : []);
+    } catch (err) {
+      if (mounted.current) setError(getApiErrorMessage(err, 'Failed to fetch matches'));
+    } finally {
+      if (mounted.current) setLoading(false);
+    }
+  }, [commit]);
+
   useEffect(() => {
     load(true);
   }, [load]);
 
-  // Listen for WS match_created events
   useEffect(() => {
-    const unsub = ws.on('match_created', (message) => {
-      const newMatch = message.data;
-      setMatches((prev) => {
-        // Avoid duplicates
-        if (prev.some((m) => m.id === newMatch.id)) return prev;
-        setNewMatchCount((c) => c + 1);
-        return [newMatch, ...prev];
-      });
+    const removeCreated = ws.on('match_created', (message) => {
+      const match = message?.data;
+      if (!match?.id || matchesRef.current.some((item) => item.id === match.id)) return;
+      commit([match, ...matchesRef.current]);
+      if (mounted.current) setNewMatchCount((count) => count + 1);
     });
-    return unsub;
-  }, [ws]);
 
-  const dismissNewMatchBanner = useCallback(() => {
-    setNewMatchCount(0);
-  }, []);
+    const removeUpdated = ws.on('match_updated', (message) => {
+      const match = message?.data;
+      if (!match?.id) return;
+      commit(matchesRef.current.map((item) => (item.id === match.id ? { ...item, ...match } : item)));
+    });
 
+    return () => {
+      removeCreated();
+      removeUpdated();
+    };
+  }, [ws, commit]);
+
+  const dismissNewMatchBanner = useCallback(() => setNewMatchCount(0), []);
   const refresh = useCallback(() => load(false), [load]);
 
   return { matches, loading, error, newMatchCount, dismissNewMatchBanner, refresh };

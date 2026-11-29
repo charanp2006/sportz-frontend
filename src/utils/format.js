@@ -4,6 +4,7 @@
 export function formatTime(dateString) {
   if (!dateString) return '';
   const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
@@ -18,6 +19,7 @@ export function formatTime(dateString) {
 export function formatTimeShort(dateString) {
   if (!dateString) return '';
   const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
@@ -89,7 +91,11 @@ export function sportBadgeClasses(sport) {
  */
 export function toDatetimeLocal(isoString) {
   if (!isoString) return '';
-  return isoString.slice(0, 16);
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 /**
@@ -97,7 +103,8 @@ export function toDatetimeLocal(isoString) {
  */
 export function fromDatetimeLocal(value) {
   if (!value) return '';
-  return new Date(value).toISOString();
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString();
 }
 
 /**
@@ -107,6 +114,7 @@ export function relativeTime(dateString) {
   if (!dateString) return '';
   const now = Date.now();
   const then = new Date(dateString).getTime();
+  if (Number.isNaN(then)) return '';
   const diffMs = now - then;
   const diffSec = Math.floor(diffMs / 1000);
   if (diffSec < 10) return 'just now';
